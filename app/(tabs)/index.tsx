@@ -1,98 +1,149 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
-
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
+import { StyleSheet, FlatList, TouchableOpacity, View, Alert,Image } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import { Link, useRouter, useFocusEffect } from 'expo-router';
+import React, { useState, useCallback } from 'react';
+import { getEvents, deleteEvent } from '@/services/storage';
+import { DayEvent } from '@/types';
+import { calculateDaysDifference, formatDate, getLunarDateString } from '@/utils/date';
+import { Ionicons } from '@expo/vector-icons';
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const [events, setEvents] = useState<DayEvent[]>([]);
+  const router = useRouter();
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  const loadEvents = async () => {
+    const data = await getEvents();
+    setEvents(data);
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      loadEvents();
+    }, [])
+  );
+
+  const handleDelete = (id: string) => {
+    Alert.alert('操作', '确定删除吗？', [
+        { text: '取消', style: 'cancel' },
+        { text: '删除', style: 'destructive', onPress: async () => {
+            await deleteEvent(id);
+            loadEvents();
+        }}
+    ])
+  }
+
+  const renderItem = ({ item }: { item: DayEvent }) => {
+    const days = calculateDaysDifference(item.targetDate);
+    const isPast = days <= 0;
+    const absDays = Math.abs(days);
+    const label = isPast ? '已经起始' : '还有';
+    const subText = item.isLunar ? getLunarDateString(item.targetDate) : formatDate(item.targetDate);
+    const isImageBg = item.backgroundImage && !item.backgroundImage.startsWith('#');
+
+    return (
+      <TouchableOpacity 
+        style={[styles.card, { backgroundColor: isImageBg ? 'transparent' : (item.backgroundImage || '#E6F4FE') }]}
+        onLongPress={() => handleDelete(item.id)}
+      >
+        {isImageBg && (
+             <Image source={{ uri: item.backgroundImage }} style={[StyleSheet.absoluteFillObject,{borderRadius: 12}]} resizeMode="cover" />
+        )}
+        <View style={[styles.cardContent, isImageBg && {padding: 20}]}>
+            <View style={{flex: 1}}>
+                <ThemedText style={[styles.cardTitle, { color: item.textColor || '#000' }]}>{item.title}</ThemedText>
+                <ThemedText style={[styles.cardDate, { color: item.textColor || '#666' }]}>{subText}</ThemedText>
+            </View>
+            <View style={{alignItems: 'flex-end'}}>
+                 <View style={{flexDirection: 'row', alignItems: 'baseline'}}>
+                    <ThemedText style={[styles.cardLabel, { color: item.textColor || '#666' }]}>{label}</ThemedText>
+                    <ThemedText style={[styles.cardDays, { color: item.textColor || '#000' }]}>{absDays}</ThemedText>
+                    <ThemedText style={[styles.cardLabel, { color: item.textColor || '#666' }]}>天</ThemedText>
+                 </View>
+            </View>
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  return (
+    <ThemedView style={styles.container}>
+      <FlatList
+        data={events}
+        keyExtractor={(item) => item.id}
+        renderItem={renderItem}
+        contentContainerStyle={styles.listContent}
+        ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+                <ThemedText>暂无事件，点击右下角添加</ThemedText>
+            </View>
+        }
+      />
+      <TouchableOpacity style={styles.fab} onPress={() => router.push('/add')}>
+        <Ionicons name="add" size={30} color="#fff" />
+      </TouchableOpacity>
+    </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
+  container: {
+    flex: 1,
+    paddingVertical:40
+  },
+  listContent: {
+    padding: 16,
+    paddingBottom: 80,
+  },
+  card: {
+    borderRadius: 16,
+    marginBottom: 16,
+    padding: 20,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+  cardContent: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  cardTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 4,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
+  cardDate: {
+    fontSize: 14,
+  },
+  cardDays: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    marginHorizontal: 4,
+  },
+  cardLabel: {
+    fontSize: 12,
+  },
+  fab: {
     position: 'absolute',
+    right: 24,
+    bottom: 24,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#0a7ea4',
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
   },
+  emptyContainer: {
+    padding: 40,
+    alignItems: 'center',
+  }
 });
